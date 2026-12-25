@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <base href="../">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow, noarchive, nosnippet">
+  <meta name="googlebot" content="noindex, nofollow, noarchive, nosnippet">
+  <meta name="description" content="Mazloma — creativity, taste, and perfectionism. A personal interactive space for edits, music, and links.">
+  <meta name="theme-color" content="#09090b">
+  <meta name="author" content="Mazloma">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Mazloma — Creative edits">
+  <meta property="og:description" content="Creativity, taste, and perfectionism are my core strengths.">
+  <meta property="og:image" content="https://mazloma.github.io/Assets/Optimized/Profiles/profile-01-intro.webp">
+  <meta property="og:url" content="https://mazloma.github.io/">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Mazloma — Creative edits">
+  <meta name="twitter:description" content="Creativity, taste, and perfectionism are my core strengths.">
+  <meta name="twitter:image" content="https://mazloma.github.io/Assets/Optimized/Profiles/profile-01-intro.webp">
+  <title>Mazloma — Creative edits</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="phone" id="phone">
+    <div class="phone-bg" id="phoneBg" aria-hidden="true"></div>
+    <div class="grain-layer" aria-hidden="true"></div>
+
+    <header class="chrome">
+      <a class="brand-lockup" href="#intro" aria-label="Mazloma — Intro" id="brandHome">
+        <span class="avatar" aria-hidden="true"><span class="avatar-a">A</span><span class="avatar-e">e</span><i></i></span>
+        <span class="chrome-text">
+          <span class="chrome-title">Mazloma</span>
+          <span class="chrome-sub">ONLY FANS — For fans only</span>
+        </span>
+      </a>
+      <div class="chrome-badge" aria-live="polite">
+        <span class="chrome-dot" id="chromeDot"></span>
+        <span class="chrome-label" id="chromeLabel">Intro</span>
+        <span class="chrome-count" id="pageCounter">01/05</span>
+      </div>
+    </header>
+
+    <main class="viewport" id="viewport" aria-label="Mazloma pages">
+      <section class="slide active" id="slide-intro" data-page="intro" aria-labelledby="intro-heading">
+        <div class="page-content content-scroll" id="introContent"></div>
+      </section>
+
+      <section class="slide" id="slide-music" data-page="music" aria-labelledby="music-heading" aria-hidden="true">
+        <div class="page-content content-scroll" id="musicContent"></div>
+      </section>
+
+      <section class="slide" id="slide-youtube" data-page="youtube" aria-labelledby="youtube-heading" aria-hidden="true">
+        <div class="page-content content-scroll" id="youtubeContent"></div>
+      </section>
+
+      <section class="slide" id="slide-telegram" data-page="telegram" aria-labelledby="telegram-heading" aria-hidden="true">
+        <div class="page-content content-scroll" id="telegramContent"></div>
+      </section>
+
+      <section class="slide" id="slide-contact" data-page="contact" aria-labelledby="contact-heading" aria-hidden="true">
+        <div class="page-content content-scroll" id="contactContent"></div>
+      </section>
+
+      <button class="nav-arrow nav-prev" id="prevArrow" type="button" aria-label="Previous page" title="Previous page">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 5-7 7 7 7"/></svg>
+      </button>
+      <button class="nav-arrow nav-next" id="nextArrow" type="button" aria-label="Next page" title="Next page">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 5 7 7-7 7"/></svg>
+      </button>
+    </main>
+
+    <footer class="bottom-chrome">
+      <nav class="pill-rail" id="pillRail" aria-label="Choose a page"></nav>
+      <div class="timeline-wrap">
+        <div class="timeline-meta">
+          <span class="timeline-caption">PAGE TIMELINE</span>
+          <span class="timeline-time" id="timelineTime">00:00 / 04:44</span>
+        </div>
+        <div class="progress-strip" id="progressStrip" role="slider" tabindex="0" aria-label="Seek through the five pages" aria-valuemin="0" aria-valuemax="285" aria-valuenow="0">
+          <span class="progress-knob" id="progressKnob" aria-hidden="true"></span>
+        </div>
+      </div>
+      <div class="transport" aria-label="Timeline controls">
+        <button class="t-btn" id="prevBtn" type="button" aria-label="Previous page" title="Previous page">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14M19 6l-9 6 9 6z"/></svg>
+        </button>
+        <button class="t-btn t-play" id="playBtn" type="button" aria-label="Play page tour" title="Play page tour">
+          <svg id="playIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 11 7-11 7z"/></svg>
+          <svg id="pauseIcon" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M7 5h4v14H7zM14 5h4v14h-4z"/></svg>
+        </button>
+        <button class="t-btn" id="nextBtn" type="button" aria-label="Next page" title="Next page">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 5v14M5 6l9 6-9 6z"/></svg>
+        </button>
+        <button class="t-btn mute-btn" id="muteBtn" type="button" aria-label="Unmute music" title="Unmute music">
+          <svg id="volIcon" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M4 10v4h4l5 4V6l-5 4H4zM16 9a5 5 0 0 1 0 6M18.5 6.5a9 9 0 0 1 0 11"/></svg>
+          <svg id="muteIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4h4l5 4V6l-5 4H4zM17 9l5 6M22 9l-5 6"/></svg>
+        </button>
+      </div>
+      <div class="footer-mark"><span>MAZLOMA</span><span>PERSONAL CREATIVE SPACE</span></div>
+    </footer>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <audio id="audio" preload="metadata" muted playsinline></audio>
+  </div>
+
+  <script src="content.js"></script>
+  <script src="script.js" defer></script>
+</body>
+</html>

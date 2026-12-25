@@ -1,0 +1,16 @@
+Exact Names of the 5 Bottom-Bar Sections: Intro, Music, YouTube, Telegram, Contact
+
+Subtitle Under "Mazloma" in the Header: ONLY FANS — For fans only
+
+Duration per Page (in seconds): Intro 15, Music full track duration (224.993 seconds / approximately 03:44.993), YouTube 15, Telegram 15, Contact 15
+
+Behavior After Page 5 (Pause or Continue): Pause (or Loop to Page 1)
+
+Background Music Selection: None (no background music; dedicated to the Music section)
+
+Initial Audio State: Muted (recommended for browser autoplay rules)
+
+Featured YouTube Video: https://youtu.be/NvnHPFWxVzI?si=fY_UcVMCWfFVKA5Q
+
+Track Playback Mode: Local authorized MP3 file (built-in site player)
+Track Audio File: Assets/Music/flower-in-a-hurricane.mp3

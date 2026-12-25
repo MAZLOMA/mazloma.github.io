@@ -1,0 +1,4 @@
+# The site declares noindex in its HTML. Crawlers must be allowed to fetch the page
+# so they can read that noindex directive; this is not an access-control mechanism.
+User-agent: *
+Allow: /

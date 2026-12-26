@@ -23,9 +23,6 @@
     muted: true,
     audioPlaying: false,
     audioReady: false,
-    musicAutoBlocked: false,
-    tourPausedOnMusic: false,
-    scrubAudioWasPlaying: false,
     transitionToken: 0,
     slideAnimations: new Set(),
     videoLoaded: false,
@@ -41,8 +38,6 @@
     progressStrip: $('#progressStrip'),
     progressKnob: $('#progressKnob'),
     timelineTime: $('#timelineTime'),
-    prevArrow: $('#prevArrow'),
-    nextArrow: $('#nextArrow'),
     prevBtn: $('#prevBtn'),
     nextBtn: $('#nextBtn'),
     playBtn: $('#playBtn'),
@@ -54,15 +49,20 @@
     toast: $('#toast'),
     trackPlayBtn: null,
     trackPlayLabel: null,
-    trackState: null,
     trackTime: null,
     trackProgress: null,
     trackProgressFill: null,
-    trackAvailability: null
+    trackCover: null,
+    trackTitle: null,
+    trackArtists: null,
+    trackSelector: null
   };
 
-  const musicTrack = CONFIG.music.tracks[0];
+  const musicTracks = Array.isArray(CONFIG.music.tracks) ? CONFIG.music.tracks : [];
+  let currentTrackIndex = 0;
+  let currentTrack = musicTracks[currentTrackIndex] || {};
   const MUSIC_INDEX = pages.findIndex((page) => page.id === 'music');
+  const YOUTUBE_INDEX = pages.findIndex((page) => page.id === 'youtube');
   const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const SVG = {
     play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 11 7-11 7z"/></svg>',
@@ -121,25 +121,16 @@
 
   function getPageDuration(index) {
     const page = pages[index];
-    if (!page) return 0;
-    if (page.durationFromAudio && audio && Number.isFinite(audio.duration) && audio.duration > 0) {
-      return audio.duration;
-    }
-    return Number(page.duration) || 0;
+    return page ? Math.max(0, Number(page.duration) || 0) : 0;
   }
-
   function getTotalDuration() {
     return pages.reduce((sum, _page, index) => sum + getPageDuration(index), 0);
   }
 
   function getCurrentLocalTime(now = performance.now()) {
-    if (state.currentIndex === MUSIC_INDEX) {
-      return Math.max(0, Number.isFinite(audio.currentTime) ? audio.currentTime : state.segmentElapsed);
-    }
     if (!state.tourPlaying) return Math.max(0, state.segmentElapsed);
     return Math.max(0, state.segmentElapsed + (now - state.segmentStartedAt) / 1000);
   }
-
   function getGlobalTime(now = performance.now()) {
     const before = pages.slice(0, state.currentIndex).reduce((sum, _page, index) => sum + getPageDuration(index), 0);
     const local = Math.min(getPageDuration(state.currentIndex), getCurrentLocalTime(now));
@@ -188,50 +179,52 @@
 
   function renderMusic() {
     const data = CONFIG.music;
-    const track = data.tracks[0];
+    const track = currentTrack;
+    const selector = musicTracks.length > 1
+      ? `<label class="track-selector-label" for="trackSelector">Select track<select class="track-selector" id="trackSelector">${musicTracks.map((item, index) => `<option value="${index}"${index === currentTrackIndex ? ' selected' : ''}>${escapeHtml(item.title)}</option>`).join('')}</select></label>`
+      : '';
     $('#musicContent').innerHTML = `
       <div class="music-page">
         <p class="eyebrow">${escapeHtml(data.eyebrow)}</p>
-        <div class="music-art-wrap"><img class="music-cover" src="${escapeHtml(track.cover)}" alt="Flower In A Hurricane cover art" decoding="async"></div>
+        <div class="music-art-wrap"><img class="music-cover" id="musicCover" src="${escapeHtml(track.cover)}" alt="${escapeHtml(track.title)} cover art" decoding="async"></div>
         <div class="track-meta">
           <h1 class="track-title" id="music-heading">${escapeHtml(track.title)}</h1>
           <p class="track-artists">${escapeHtml(track.artists)}</p>
+          ${selector}
         </div>
         <div class="track-panel">
           <div class="track-panel-top">
-            <span class="track-state" id="trackState"><i class="track-state-dot"></i><span>LOCAL AUDIO / READY</span></span>
             <span class="track-time" id="trackTime">00:00 / ${formatDuration(track.duration)}</span>
           </div>
-          <div class="track-progress" id="trackProgress" role="slider" tabindex="0" aria-label="Seek in Flower In A Hurricane" aria-valuemin="0" aria-valuemax="${Math.ceil(track.duration)}" aria-valuenow="0"><div class="track-progress-fill" id="trackProgressFill"></div></div>
+          <div class="track-progress" id="trackProgress" role="slider" tabindex="0" aria-label="Seek in ${escapeHtml(track.title)}" aria-valuemin="0" aria-valuemax="${Math.ceil(track.duration)}" aria-valuenow="0"><div class="track-progress-fill" id="trackProgressFill"></div></div>
           <div class="track-controls">
-            <button class="track-play" id="trackPlayBtn" type="button" aria-label="Play Flower In A Hurricane">${SVG.play}<span id="trackPlayLabel">Play track</span></button>
-            <span class="track-availability" id="trackAvailability">MP3 / LOCAL FILE</span>
+            <button class="track-play" id="trackPlayBtn" type="button" aria-label="Play ${escapeHtml(track.title)}">${SVG.play}<span id="trackPlayLabel">Play track</span></button>
           </div>
         </div>
-        <p class="music-note">${escapeHtml(data.note)}</p>
       </div>`;
 
     ui.trackPlayBtn = $('#trackPlayBtn');
     ui.trackPlayLabel = $('#trackPlayLabel');
-    ui.trackState = $('#trackState');
     ui.trackTime = $('#trackTime');
     ui.trackProgress = $('#trackProgress');
     ui.trackProgressFill = $('#trackProgressFill');
-    ui.trackAvailability = $('#trackAvailability');
+    ui.trackCover = $('#musicCover');
+    ui.trackTitle = $('#music-heading');
+    ui.trackArtists = $('.track-artists');
+    ui.trackSelector = $('#trackSelector');
   }
-
   function renderYouTube() {
     const data = CONFIG.youtube;
     $('#youtubeContent').innerHTML = `
       <div class="youtube-page">
         <p class="eyebrow">${escapeHtml(data.eyebrow)}</p>
         <div class="channel-row">
-          <div class="channel-avatar"><img src="${escapeHtml(data.profileImage)}" alt="Mazloma YouTube profile image" loading="lazy" decoding="async"></div>
+          <div class="channel-avatar"><img src="${escapeHtml(data.profileImage)}" alt="Mazloma YouTube profile image" decoding="async"></div>
           <div><div class="channel-name" id="youtube-heading">${escapeHtml(data.title)}</div><div class="channel-handle">${escapeHtml(data.handle)}</div></div>
         </div>
         <p class="channel-description">${escapeHtml(data.description)}</p>
         <div class="video-frame" id="videoFrame">
-          <img src="${escapeHtml(data.thumbnail)}" alt="Featured Mazloma edit video thumbnail" loading="lazy" decoding="async">
+          <img src="${escapeHtml(data.thumbnail)}" alt="Featured Mazloma edit video thumbnail" decoding="async">
           <button class="video-play" id="videoPlayButton" type="button" aria-label="Play featured video on this page">${SVG.play}</button>
         </div>
         <div class="video-caption"><strong>Featured edit</strong><span>Selected video / YouTube</span></div>
@@ -249,7 +242,7 @@
       <div class="telegram-page">
         <p class="eyebrow">${escapeHtml(data.eyebrow)}</p>
         <div class="telegram-profile-wrap">
-          <div class="telegram-profile"><img src="${escapeHtml(data.profileImage)}" alt="Mazloma Telegram profile artwork" loading="lazy" decoding="async"></div>
+          <div class="telegram-profile"><img src="${escapeHtml(data.profileImage)}" alt="Mazloma Telegram profile artwork" decoding="async"></div>
           <div><h1 class="telegram-title" id="telegram-heading">${escapeHtml(data.title)}</h1><div class="telegram-handle">${escapeHtml(data.handle)}</div></div>
         </div>
         <span class="daily-pill">${escapeHtml(data.contentType)} CHANNEL</span>
@@ -296,7 +289,7 @@
       pill.style.setProperty('--pill-accent', page.accent);
       pill.dataset.pageIndex = String(index);
       pill.setAttribute('aria-label', `Go to ${page.label}`);
-      pill.innerHTML = `<span class="pill-dot"></span><span>${escapeHtml(page.label)}</span>`;
+      pill.innerHTML = `<span class="pill-dot"></span>${page.id === 'music' ? '<span class="pill-audio-indicator" aria-hidden="true"></span>' : ''}<span>${escapeHtml(page.label)}</span>`;
       pill.addEventListener('click', () => navigateTo(index, { source: 'pill' }));
       ui.pillRail.appendChild(pill);
       pills.push(pill);
@@ -415,17 +408,14 @@
   }
 
   function renderControls() {
-    const musicPageActive = state.currentIndex === MUSIC_INDEX;
-    const isPlaying = musicPageActive ? state.audioPlaying : state.tourPlaying;
-    ui.playIcon.hidden = isPlaying;
-    ui.pauseIcon.hidden = !isPlaying;
-    const actionLabel = musicPageActive
-      ? (isPlaying ? 'Pause music' : 'Play music')
-      : (isPlaying ? 'Pause page tour' : 'Play page tour');
+    const tourIsPlaying = state.tourPlaying;
+    ui.playIcon.hidden = tourIsPlaying;
+    ui.pauseIcon.hidden = !tourIsPlaying;
+    const actionLabel = tourIsPlaying ? 'Pause page tour' : 'Play page tour';
     ui.playBtn.setAttribute('aria-label', actionLabel);
     ui.playBtn.title = actionLabel;
-    ui.playBtn.setAttribute('aria-pressed', String(isPlaying));
-    ui.playBtn.dataset.mode = musicPageActive ? 'audio' : 'tour';
+    ui.playBtn.setAttribute('aria-pressed', String(tourIsPlaying));
+    ui.playBtn.dataset.mode = 'tour';
 
     ui.muteIcon.hidden = !state.muted;
     ui.volIcon.hidden = state.muted;
@@ -435,30 +425,30 @@
     if (ui.trackPlayBtn) {
       const playing = state.audioPlaying;
       ui.trackPlayBtn.innerHTML = `${playing ? SVG.pause : SVG.play}<span id="trackPlayLabel">${playing ? 'Pause track' : 'Play track'}</span>`;
-      ui.trackPlayBtn.setAttribute('aria-label', `${playing ? 'Pause' : 'Play'} ${musicTrack.title}`);
+      ui.trackPlayBtn.setAttribute('aria-label', `${playing ? 'Pause' : 'Play'} ${currentTrack.title}`);
       ui.trackPlayBtn.setAttribute('aria-pressed', String(playing));
       ui.trackPlayBtn.disabled = !!audio.error;
     }
+    updateMusicTabIndicator();
     renderTrackProgress();
+  }
+  function updateMusicTabIndicator() {
+    const musicPill = pills[MUSIC_INDEX];
+    if (!musicPill) return;
+    musicPill.dataset.audioPlaying = String(state.audioPlaying);
+    musicPill.setAttribute('aria-label', state.audioPlaying ? 'Music — audio playing' : 'Go to Music');
   }
 
   function renderTrackProgress() {
     if (!ui.trackTime || !ui.trackProgress || !ui.trackProgressFill) return;
-    const duration = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : (musicTrack.duration || 0);
+    const duration = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : (currentTrack.duration || 0);
     const current = Math.max(0, Number.isFinite(audio.currentTime) ? audio.currentTime : 0);
     const ratio = duration ? Math.min(1, current / duration) : 0;
     ui.trackProgressFill.style.width = `${ratio * 100}%`;
     ui.trackTime.textContent = `${formatTime(current)} / ${formatDuration(duration)}`;
-    ui.trackProgress.setAttribute('aria-valuemax', String(Math.round(duration)));
-    ui.trackProgress.setAttribute('aria-valuenow', String(Math.round(current)));
-    if (ui.trackAvailability && state.audioReady) ui.trackAvailability.textContent = 'MP3 / READY';
-    if (ui.trackState) {
-      const label = audio.error ? 'AUDIO UNAVAILABLE' : (!audio.paused && !audio.ended ? 'NOW PLAYING' : 'LOCAL AUDIO / READY');
-      const span = ui.trackState.querySelector('span');
-      if (span) span.textContent = label;
-    }
+    ui.trackProgress.setAttribute('aria-valuemax', String(Math.ceil(duration)));
+    ui.trackProgress.setAttribute('aria-valuenow', String(Math.floor(current)));
   }
-
   function renderTimeline(now = performance.now()) {
     if (!ui.progressStrip) return;
     const total = getTotalDuration();
@@ -485,15 +475,8 @@
   function updateDurationFromMetadata() {
     if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
     state.audioReady = true;
-    segments.forEach((segment, index) => {
-      segment.title = `${pages[index].label} · ${formatDuration(getPageDuration(index))}`;
-    });
-    ui.progressStrip.setAttribute('aria-valuemax', String(Math.round(getTotalDuration())));
-    renderTimeline();
     renderTrackProgress();
-    if (ui.trackAvailability) ui.trackAvailability.textContent = `MP3 / ${formatDuration(audio.duration)}`;
   }
-
   function stopFrameLoop() {
     if (state.rafId) cancelAnimationFrame(state.rafId);
     state.rafId = 0;
@@ -506,33 +489,16 @@
   function tick(now) {
     state.rafId = 0;
     if (!state.tourPlaying || document.hidden) return;
-
-    if (state.currentIndex === MUSIC_INDEX) {
-      if (audio.paused || audio.ended) {
-        state.tourPlaying = false;
-        state.segmentElapsed = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
-        renderControls();
-        renderTimeline(now);
-        return;
-      }
-      if (Number.isFinite(audio.duration) && audio.currentTime >= audio.duration) {
-        handleTrackEnded();
-        return;
-      }
-    } else {
-      const elapsed = state.segmentElapsed + (now - state.segmentStartedAt) / 1000;
-      if (elapsed >= getPageDuration(state.currentIndex)) {
-        advanceAfterSegment();
-        if (state.tourPlaying) ensureFrameLoop();
-        return;
-      }
+    const elapsed = state.segmentElapsed + (now - state.segmentStartedAt) / 1000;
+    if (elapsed >= getPageDuration(state.currentIndex)) {
+      advanceAfterSegment();
+      if (state.tourPlaying) ensureFrameLoop();
+      return;
     }
-
     renderTimeline(now);
     renderTrackProgress();
     ensureFrameLoop();
   }
-
   function advanceAfterSegment() {
     if (state.currentIndex < pages.length - 1) {
       navigateTo(state.currentIndex + 1, { source: 'autoplay', preservePlayback: true });
@@ -551,129 +517,95 @@
 
   function handleTrackEnded() {
     state.audioPlaying = false;
-    state.segmentElapsed = getPageDuration(MUSIC_INDEX);
-    if (state.currentIndex === MUSIC_INDEX && state.tourPlaying && MUSIC_INDEX < pages.length - 1) {
-      // A tour-driven track advances to YouTube only after its real ended event.
-      navigateTo(MUSIC_INDEX + 1, { source: 'track-ended', preservePlayback: true });
-    } else {
-      state.tourPlaying = false;
-      state.tourPausedOnMusic = false;
-      stopFrameLoop();
-      renderControls();
-      renderTimeline();
-    }
+    updateMusicTabIndicator();
+    renderControls();
+    renderTrackProgress();
   }
-
-  function startTrack(autoStart = false) {
-    if (state.currentIndex !== MUSIC_INDEX) return;
+  function startTrack() {
     if (audio.error) {
       showMessage('The local MP3 could not be loaded. Check the file path in content.js.');
       return;
     }
-    if (autoStart) {
-      state.tourPlaying = true;
-      state.tourPausedOnMusic = false;
-    }
-    audio.muted = state.muted;
+    // Playback is always started from an explicit user gesture and starts audible.
+    state.muted = false;
+    audio.muted = false;
     if (!state.audioReady && audio.readyState === 0) audio.load();
+    if (audio.ended || (Number.isFinite(audio.duration) && audio.currentTime >= audio.duration)) {
+      try { audio.currentTime = 0; } catch (_) { /* metadata may still be loading */ }
+    }
+    renderControls();
     const request = audio.play();
     if (request && typeof request.then === 'function') {
       request.then(() => {
-        state.musicAutoBlocked = false;
         state.audioPlaying = !audio.paused && !audio.ended;
-        if (autoStart) state.tourPlaying = true;
         renderControls();
-        if (state.tourPlaying) ensureFrameLoop();
       }).catch(() => {
         state.audioPlaying = false;
-        if (autoStart) {
-          state.tourPlaying = false;
-          state.tourPausedOnMusic = true;
-        }
-        state.musicAutoBlocked = true;
-        stopFrameLoop();
         renderControls();
-        renderTimeline();
-        if (autoStart) showMessage('Music playback was blocked. Tap “Play track” to continue the page tour.');
-        else showMessage('The browser blocked audio playback. Tap Play track again.');
+        renderTrackProgress();
+        showMessage('The browser blocked audio playback. Tap Play track again.');
       });
     } else {
       state.audioPlaying = !audio.paused && !audio.ended;
       renderControls();
-      if (state.tourPlaying) ensureFrameLoop();
     }
+  }
+  function switchTrack(index) {
+    if (!Number.isInteger(index) || index < 0 || index >= musicTracks.length || index === currentTrackIndex) return;
+    const shouldResume = state.audioPlaying && !audio.paused;
+    audio.pause();
+    state.audioPlaying = false;
+    currentTrackIndex = index;
+    currentTrack = musicTracks[currentTrackIndex];
+    state.audioReady = false;
+    audio.src = currentTrack.audio;
+    audio.preload = 'none';
+    if (ui.trackCover) {
+      ui.trackCover.src = currentTrack.cover;
+      ui.trackCover.alt = `${currentTrack.title} cover art`;
+    }
+    if (ui.trackTitle) ui.trackTitle.textContent = currentTrack.title;
+    if (ui.trackArtists) ui.trackArtists.textContent = currentTrack.artists;
+    if (ui.trackProgress) {
+      ui.trackProgress.setAttribute('aria-label', `Seek in ${currentTrack.title}`);
+      ui.trackProgress.setAttribute('aria-valuemax', String(Math.ceil(currentTrack.duration || 0)));
+    }
+    if (ui.trackSelector) ui.trackSelector.value = String(currentTrackIndex);
+    renderControls();
+    if (shouldResume) startTrack();
   }
 
   function pauseTour() {
-    const wasPlaying = state.tourPlaying;
-    if (state.currentIndex === MUSIC_INDEX && wasPlaying) {
-      state.tourPausedOnMusic = true;
-    }
+    if (!state.tourPlaying) return;
+    state.segmentElapsed = Math.min(getPageDuration(state.currentIndex), getCurrentLocalTime());
     state.tourPlaying = false;
-    if (state.currentIndex === MUSIC_INDEX) {
-      audio.pause();
-      state.audioPlaying = false;
-      state.segmentElapsed = Number.isFinite(audio.currentTime) ? audio.currentTime : state.segmentElapsed;
-    } else {
-      state.segmentElapsed = getCurrentLocalTime();
-    }
     stopFrameLoop();
     renderControls();
     renderTimeline();
   }
-
   function playTour() {
-    state.tourPausedOnMusic = false;
-    if (state.currentIndex === MUSIC_INDEX) {
-      state.tourPlaying = true;
-      startTrack(true);
-      return;
-    }
     state.tourPlaying = true;
     state.segmentStartedAt = performance.now();
     renderControls();
     ensureFrameLoop();
   }
-
   function toggleTour() {
     if (state.tourPlaying) pauseTour();
     else playTour();
   }
 
   function toggleBottomPlayback() {
-    if (state.currentIndex !== MUSIC_INDEX) {
-      toggleTour();
-      return;
-    }
-    if (state.audioPlaying || !audio.paused) {
-      if (state.tourPlaying) pauseTour();
-      else {
-        audio.pause();
-        state.audioPlaying = false;
-        renderControls();
-        renderTimeline();
-      }
-      return;
-    }
-    if (state.tourPausedOnMusic) playTour();
-    else startTrack(false);
+    toggleTour();
   }
-
   function toggleTrackPlayback() {
     if (state.audioPlaying || !audio.paused) {
-      if (state.tourPlaying) pauseTour();
-      else {
-        audio.pause();
-        state.audioPlaying = false;
-        renderControls();
-        renderTimeline();
-      }
+      audio.pause();
+      state.audioPlaying = false;
+      renderControls();
       return;
     }
-    if (state.tourPausedOnMusic) playTour();
-    else startTrack(false);
+    startTrack();
   }
-
   function navigateTo(index, options = {}) {
     const target = Math.max(0, Math.min(pages.length - 1, index));
     if (target === state.currentIndex) return;
@@ -681,42 +613,17 @@
     const previous = state.currentIndex;
 
     transitionToPage(target);
+    if (previous === YOUTUBE_INDEX && target !== YOUTUBE_INDEX) restoreYouTubePreview();
     state.segmentElapsed = 0;
     state.segmentStartedAt = performance.now();
-
-    if (previous === MUSIC_INDEX && target !== MUSIC_INDEX) {
-      state.tourPausedOnMusic = false;
-    }
-    if (target !== MUSIC_INDEX) {
-      audio.pause();
-      state.audioPlaying = false;
-    }
-    if (target === MUSIC_INDEX) {
-      // Keep the last seek position when returning; restart only after the actual track ended.
-      if (audio.ended || (Number.isFinite(audio.duration) && audio.currentTime >= audio.duration)) {
-        try { audio.currentTime = 0; } catch (_) { /* metadata may still be loading */ }
-      }
-      state.segmentElapsed = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
-    }
+    state.tourPlaying = wasPlaying;
 
     updateActivePage();
-    if (wasPlaying) {
-      state.tourPlaying = true;
-      if (target === MUSIC_INDEX) startTrack(true);
-      else {
-        state.tourPausedOnMusic = false;
-        state.segmentStartedAt = performance.now();
-        renderControls();
-        ensureFrameLoop();
-      }
-    } else {
-      state.tourPlaying = false;
-      stopFrameLoop();
-      renderControls();
-      renderTimeline();
-    }
+    if (state.tourPlaying) ensureFrameLoop();
+    else stopFrameLoop();
+    renderControls();
+    renderTimeline();
   }
-
   function toggleMute() {
     state.muted = !state.muted;
     audio.muted = state.muted;
@@ -731,7 +638,7 @@
     let localTime = getPageDuration(targetIndex);
     for (let index = 0; index < pages.length; index += 1) {
       const duration = getPageDuration(index);
-      if (targetTime <= cursor + duration || index === pages.length - 1) {
+      if (targetTime < cursor + duration || index === pages.length - 1) {
         targetIndex = index;
         localTime = Math.max(0, Math.min(duration, targetTime - cursor));
         break;
@@ -742,18 +649,7 @@
     const previous = state.currentIndex;
     if (previous !== targetIndex) {
       transitionToPage(targetIndex);
-      if (targetIndex !== MUSIC_INDEX) {
-        audio.pause();
-        state.audioPlaying = false;
-        state.tourPausedOnMusic = false;
-      } else {
-        audio.pause();
-        state.audioPlaying = false;
-        state.tourPausedOnMusic = false;
-        try { audio.currentTime = localTime; } catch (_) { /* wait for audio metadata */ }
-      }
-    } else if (targetIndex === MUSIC_INDEX) {
-      try { audio.currentTime = localTime; } catch (_) { /* wait for audio metadata */ }
+      if (previous === YOUTUBE_INDEX && targetIndex !== YOUTUBE_INDEX) restoreYouTubePreview();
     }
     state.segmentElapsed = localTime;
     state.segmentStartedAt = performance.now();
@@ -766,7 +662,6 @@
       renderTimeline();
     }
   }
-
   function seekFromClientX(clientX) {
     const rect = ui.progressStrip.getBoundingClientRect();
     if (!rect.width) return;
@@ -778,13 +673,7 @@
     if (event.button !== undefined && event.button !== 0) return;
     state.dragging = true;
     state.scrubWasPlaying = state.tourPlaying;
-    state.scrubAudioWasPlaying = state.audioPlaying && !state.tourPlaying;
     if (state.tourPlaying) pauseTour();
-    else if (state.audioPlaying) {
-      audio.pause();
-      state.audioPlaying = false;
-      renderControls();
-    }
     ui.progressStrip.classList.add('dragging');
     if (ui.progressStrip.setPointerCapture && event.pointerId !== undefined) {
       try { ui.progressStrip.setPointerCapture(event.pointerId); } catch (_) { /* unsupported */ }
@@ -805,8 +694,6 @@
     const resume = state.scrubWasPlaying;
     state.scrubWasPlaying = false;
     if (resume) playTour();
-    else if (state.scrubAudioWasPlaying && state.currentIndex === MUSIC_INDEX) startTrack(false);
-    state.scrubAudioWasPlaying = false;
   }
 
   function seekTrackFromClientX(clientX) {
@@ -819,8 +706,20 @@
     renderTimeline();
   }
 
+  function bindVideoPlayButton() {
+    const button = $('#videoPlayButton');
+    if (!button || button.dataset.bound === 'true') return;
+    button.dataset.bound = 'true';
+    button.addEventListener('click', loadYouTubeEmbed);
+  }
+
   function loadYouTubeEmbed() {
     if (state.videoLoaded) return;
+    if (state.audioPlaying || !audio.paused) {
+      audio.pause();
+      state.audioPlaying = false;
+      renderControls();
+    }
     const frame = $('#videoFrame');
     if (!frame) return;
     const iframe = document.createElement('iframe');
@@ -829,16 +728,34 @@
     iframe.referrerPolicy = 'strict-origin-when-cross-origin';
     iframe.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share';
     iframe.allowFullscreen = true;
-    iframe.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(CONFIG.youtube.videoId)}?autoplay=1&rel=0`;
+    iframe.src = `https://www.youtube.com/embed/${encodeURIComponent(CONFIG.youtube.videoId)}?autoplay=1&rel=0`;
     const oldButton = $('#videoPlayButton', frame);
     if (oldButton) oldButton.remove();
     frame.appendChild(iframe);
     state.videoLoaded = true;
   }
 
+  function restoreYouTubePreview() {
+    const frame = $('#videoFrame');
+    if (!frame) {
+      state.videoLoaded = false;
+      return;
+    }
+    frame.querySelectorAll('iframe').forEach((iframe) => iframe.remove());
+    state.videoLoaded = false;
+    if (!$('#videoPlayButton', frame)) {
+      const button = document.createElement('button');
+      button.className = 'video-play';
+      button.id = 'videoPlayButton';
+      button.type = 'button';
+      button.setAttribute('aria-label', 'Play featured video on this page');
+      button.innerHTML = SVG.play;
+      frame.appendChild(button);
+    }
+    bindVideoPlayButton();
+  }
+
   function attachEvents() {
-    ui.prevArrow.addEventListener('click', () => navigateTo(state.currentIndex - 1, { source: 'arrow' }));
-    ui.nextArrow.addEventListener('click', () => navigateTo(state.currentIndex + 1, { source: 'arrow' }));
     ui.prevBtn.addEventListener('click', () => navigateTo(state.currentIndex - 1, { source: 'transport' }));
     ui.nextBtn.addEventListener('click', () => navigateTo(state.currentIndex + 1, { source: 'transport' }));
     ui.playBtn.addEventListener('click', toggleBottomPlayback);
@@ -848,8 +765,9 @@
       navigateTo(0, { source: 'brand' });
     });
 
-    $('#videoPlayButton')?.addEventListener('click', loadYouTubeEmbed);
+    bindVideoPlayButton();
     ui.trackPlayBtn?.addEventListener('click', toggleTrackPlayback);
+    ui.trackSelector?.addEventListener('change', (event) => switchTrack(Number(event.target.value)));
 
     ui.progressStrip.addEventListener('pointerdown', onTimelinePointerDown);
     ui.progressStrip.addEventListener('pointermove', onTimelinePointerMove);
@@ -919,43 +837,99 @@
     });
     audio.addEventListener('play', () => {
       state.audioPlaying = !audio.paused && !audio.ended;
-      state.musicAutoBlocked = false;
+      updateMusicTabIndicator();
       renderControls();
-      if (state.tourPlaying) ensureFrameLoop();
     });
     audio.addEventListener('pause', () => {
       state.audioPlaying = false;
-      if (state.currentIndex === MUSIC_INDEX && state.tourPlaying && !audio.ended) {
-        state.segmentElapsed = Number.isFinite(audio.currentTime) ? audio.currentTime : state.segmentElapsed;
-        state.tourPlaying = false;
-        state.tourPausedOnMusic = true;
-        stopFrameLoop();
-      }
+      updateMusicTabIndicator();
       renderControls();
-      renderTimeline();
+      renderTrackProgress();
     });
     audio.addEventListener('ended', handleTrackEnded);
     audio.addEventListener('error', () => {
       state.audioReady = false;
       state.audioPlaying = false;
-      if (state.tourPlaying && state.currentIndex === MUSIC_INDEX) state.tourPausedOnMusic = true;
-      state.tourPlaying = false;
-      stopFrameLoop();
-      if (ui.trackAvailability) ui.trackAvailability.textContent = 'MP3 / LOAD ERROR';
-      if (ui.trackState) {
-        const span = ui.trackState.querySelector('span');
-        if (span) span.textContent = 'AUDIO UNAVAILABLE';
-      }
+      updateMusicTabIndicator();
       renderControls();
-      showMessage('Could not load the MP3. Verify Assets/Music/flower-in-a-hurricane.mp3.');
+      showMessage('Could not load the MP3. Verify the track path in content.js.');
     });
   }
 
   function initializeAudio() {
-    audio.src = musicTrack.audio;
-    audio.preload = 'metadata';
+    audio.src = currentTrack.audio;
+    audio.preload = 'none';
     audio.muted = true;
-    audio.load();
+  }
+  function preloadVisualAssets() {
+    const loader = $('#assetLoader');
+    const brandPath = $('.avatar-image')?.getAttribute('src');
+    const paths = [...new Set([
+      ...pages.map((page) => page.background),
+      CONFIG.intro.profileImage,
+      CONFIG.youtube.profileImage,
+      CONFIG.telegram.profileImage,
+      ...CONFIG.music.tracks.map((track) => track.cover),
+      CONFIG.youtube.thumbnail,
+      brandPath
+    ].filter(Boolean))];
+
+    const preloadOne = (src) => new Promise((resolve) => {
+      const image = new Image();
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        resolve({ src, loaded: image.naturalWidth > 0 });
+      };
+      image.onload = () => {
+        if (typeof image.decode === 'function') image.decode().catch(() => undefined).finally(finish);
+        else finish();
+      };
+      image.onerror = finish;
+      image.src = src;
+      if (image.complete) {
+        if (image.naturalWidth > 0 && typeof image.decode === 'function') image.decode().catch(() => undefined).finally(finish);
+        else finish();
+      }
+    });
+
+    const allSettled = Promise.allSettled(paths.map(preloadOne));
+    let timeoutId = 0;
+    const deadline = new Promise((resolve) => { timeoutId = window.setTimeout(resolve, 6000); });
+    Promise.race([allSettled, deadline]).then(() => {
+      window.clearTimeout(timeoutId);
+      if (loader) loader.classList.add('is-hidden');
+      document.documentElement.classList.add('assets-ready');
+    });
+  }
+
+  function installContentProtection() {
+    const surface = $('.phone');
+    if (!surface) return;
+
+    $$('img', surface).forEach((image) => { image.draggable = false; });
+    const isInteractive = (node) => !!(node && node.closest && node.closest(
+      'a, button, input, textarea, select, [role="slider"], audio, video, iframe, [contenteditable="true"]'
+    ));
+
+    surface.addEventListener('contextmenu', (event) => {
+      if (isInteractive(event.target)) return;
+      if (event.target.closest('img, .page-content, .chrome, .bottom-chrome')) event.preventDefault();
+    });
+
+    surface.addEventListener('dragstart', (event) => {
+      const image = event.target.closest && event.target.closest('img');
+      if (image && !isInteractive(event.target)) event.preventDefault();
+    });
+
+    surface.addEventListener('copy', (event) => {
+      const selection = window.getSelection && window.getSelection();
+      const selectionNode = selection && selection.anchorNode;
+      const selectionElement = selectionNode && (selectionNode.nodeType === 1 ? selectionNode : selectionNode.parentElement);
+      if (isInteractive(event.target) || isInteractive(selectionElement)) return;
+      if (selectionElement && surface.contains(selectionElement)) event.preventDefault();
+    });
   }
 
   function initialize() {
@@ -963,10 +937,13 @@
     buildNavigation();
     initializeAudio();
     attachEvents();
+    installContentProtection();
     resetSlides(0);
     updateActivePage();
     renderControls();
     renderTimeline();
+    updateMusicTabIndicator();
+    preloadVisualAssets();
   }
 
   initialize();

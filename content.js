@@ -26,8 +26,7 @@ window.MAZLOMA_CONFIG = {
       number: '02',
       accent: '#F05A38',
       background: 'Assets/Optimized/Backgrounds/bg-02-music.webp',
-      duration: 224.993,
-      durationFromAudio: true
+      duration: 15
     },
     {
       id: 'youtube',
@@ -67,10 +66,10 @@ window.MAZLOMA_CONFIG = {
     profileImage: 'Assets/Optimized/Profiles/profile-01-intro.webp',
     software: [
       'After Effects', 'Premiere Pro', 'CapCut',
-      'Alight Motion', 'Node Video', 'DaVinci Resolve'
+      'Alight Motion', 'Node Video', 'DaVinci Resolve', 'Photoshop', 'ibisPaint X'
     ],
     otherWork: [
-      'Instagram Reels', 'Promotional teasers', 'Photoshop',
+      'Instagram Reels', 'Promotional teasers',
       'Logo design', 'Music editing', 'Poster design', 'Brochure design'
     ],
     styles: ['AMV edits', 'WIS edits', 'Anime PFP edits'],
@@ -88,8 +87,7 @@ window.MAZLOMA_CONFIG = {
         duration: 224.993,
         durationLabel: '03:44.993'
       }
-    ],
-    note: 'The Music page stays active for the full track. The player is independent from the page navigation controls.'
+    ]
   },
   youtube: {
     eyebrow: 'VIDEO CHANNEL / FEATURED EDIT',

@@ -26,6 +26,10 @@
 </head>
 <body>
   <div class="phone" id="phone">
+    <div class="asset-loader" id="assetLoader" role="status" aria-live="polite" aria-label="Loading Mazloma visuals">
+      <span>MAZLOMA</span>
+      <span class="asset-loader-caption">CREATIVE SPACE</span>
+    </div>
     <div class="phone-bg" id="phoneBg" aria-hidden="true"></div>
     <div class="grain-layer" aria-hidden="true"></div>
 
@@ -65,12 +69,6 @@
         <div class="page-content content-scroll" id="contactContent"></div>
       </section>
 
-      <button class="nav-arrow nav-prev" id="prevArrow" type="button" aria-label="Previous page" title="Previous page">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 5-7 7 7 7"/></svg>
-      </button>
-      <button class="nav-arrow nav-next" id="nextArrow" type="button" aria-label="Next page" title="Next page">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 5 7 7-7 7"/></svg>
-      </button>
     </main>
 
     <footer class="bottom-chrome">
@@ -78,9 +76,9 @@
       <div class="timeline-wrap">
         <div class="timeline-meta">
           <span class="timeline-caption">PAGE TIMELINE</span>
-          <span class="timeline-time" id="timelineTime">00:00 / 04:44</span>
+          <span class="timeline-time" id="timelineTime">00:00 / 01:15</span>
         </div>
-        <div class="progress-strip" id="progressStrip" role="slider" tabindex="0" aria-label="Seek through the five pages" aria-valuemin="0" aria-valuemax="285" aria-valuenow="0">
+        <div class="progress-strip" id="progressStrip" role="slider" tabindex="0" aria-label="Seek through the five pages" aria-valuemin="0" aria-valuemax="75" aria-valuenow="0">
           <span class="progress-knob" id="progressKnob" aria-hidden="true"></span>
         </div>
       </div>
@@ -104,7 +102,7 @@
     </footer>
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
-    <audio id="audio" preload="metadata" muted playsinline></audio>
+    <audio id="audio" preload="none" muted playsinline></audio>
   </div>
 
   <script src="content.js"></script>

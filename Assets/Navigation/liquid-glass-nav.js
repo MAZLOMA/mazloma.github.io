@@ -5,6 +5,21 @@
   const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
   const validAccent = (value) => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
 
+  // Glisse 1.0.4-inspired material tuning, kept internal: no public settings UI.
+  const MAZLOMA_GLASS_CONFIG = Object.freeze({
+    dispersion: 1.40,
+    zoom: 1.29,
+    frost: 0.0,
+    bend: 1.70,
+    depth: 0.50,
+    size: 150
+  });
+  const SPRING_REST = Object.freeze({ stiffness: 240, damping: 26 });
+  const SWELL_PRESS = Object.freeze({ stiffness: 408, damping: 25.7 });
+  const SWELL_RELEASE = Object.freeze({ stiffness: 327, damping: 21.2 });
+  const SWELL_LEAN = Object.freeze({ stiffness: 378, damping: 25.1 });
+  const clampSpring = (value, limit) => Math.min(limit, Math.max(-limit, value));
+
   function validateItems(items) {
     if (!Array.isArray(items) || items.length < 1 || items.length > 10) {
       throw new RangeError('Liquid navigation requires between 1 and 10 configured items.');
@@ -57,7 +72,30 @@
     let emittedPreviewIndex = activeIndex;
     let destroyed = false;
 
+    const positionSpring = { value: position, target: position, velocity: 0, stiffness: SPRING_REST.stiffness, damping: SPRING_REST.damping, active: false };
+    const swell = {
+      amount: { value: 0, target: 0, velocity: 0, stiffness: SWELL_PRESS.stiffness, damping: SWELL_PRESS.damping },
+      x: { value: 0, target: 0, velocity: 0, stiffness: SWELL_LEAN.stiffness, damping: SWELL_LEAN.damping },
+      y: { value: 0, target: 0, velocity: 0, stiffness: SWELL_LEAN.stiffness, damping: SWELL_LEAN.damping },
+      size: 1,
+      active: false
+    };
+    let motionFrame = 0;
+    let lastMotionTime = 0;
+
     root.classList.add('liquid-nav');
+    root.style.setProperty('--lg-dispersion', String(MAZLOMA_GLASS_CONFIG.dispersion));
+    root.style.setProperty('--lg-zoom', String(MAZLOMA_GLASS_CONFIG.zoom));
+    root.style.setProperty('--lg-frost', `${MAZLOMA_GLASS_CONFIG.frost}px`);
+    root.style.setProperty('--lg-depth', String(MAZLOMA_GLASS_CONFIG.depth));
+    root.style.setProperty('--lg-edge-alpha', String(0.18 + MAZLOMA_GLASS_CONFIG.depth * 0.28));
+    const dispersionOffset = Math.max(0, MAZLOMA_GLASS_CONFIG.dispersion - 1) * 0.22;
+    const sizeScale = MAZLOMA_GLASS_CONFIG.size / 150;
+    root.style.setProperty('--lg-dispersion-offset', `${dispersionOffset}px`);
+    root.style.setProperty('--lg-dispersion-negative-offset', `${-dispersionOffset}px`);
+    root.style.setProperty('--lg-size-scale', String(sizeScale));
+    root.style.setProperty('--lg-size-pressed-scale', String(sizeScale * 1.025));
+    root.style.setProperty('--lg-size-lifted-scale', String(sizeScale * 1.015));
     root.setAttribute('aria-label', root.getAttribute('aria-label') || 'Choose a page');
     root.setAttribute('aria-roledescription', 'Liquid Glass page navigation');
     root.innerHTML = `
@@ -115,6 +153,174 @@
       })[char]);
     }
 
+    function advanceSpring(spring, dt) {
+      const x = spring.value - spring.target;
+      const v = spring.velocity;
+      const half = spring.damping / 2;
+      const discriminant = half * half - spring.stiffness;
+      if (Math.abs(discriminant) < 1e-4) {
+        const decay = Math.exp(-half * dt);
+        const b = v + half * x;
+        spring.value = spring.target + decay * (x + b * dt);
+        spring.velocity = decay * (v - half * b * dt);
+      } else if (discriminant > 0) {
+        const root = Math.sqrt(discriminant);
+        const r1 = -half + root;
+        const r2 = -half - root;
+        const a = (v - r2 * x) / (r1 - r2);
+        const b = x - a;
+        spring.value = spring.target + a * Math.exp(r1 * dt) + b * Math.exp(r2 * dt);
+        spring.velocity = a * r1 * Math.exp(r1 * dt) + b * r2 * Math.exp(r2 * dt);
+      } else {
+        const omega = Math.sqrt(-discriminant);
+        const decay = Math.exp(-half * dt);
+        const cosine = Math.cos(omega * dt);
+        const sine = Math.sin(omega * dt);
+        spring.value = spring.target + decay * (x * cosine + ((v + half * x) / omega) * sine);
+        spring.velocity = decay * (v * cosine - ((half * v + spring.stiffness * x) / omega) * sine);
+      }
+    }
+
+    function springSettled(spring) {
+      if (Math.abs(spring.value - spring.target) < 1e-4 && Math.abs(spring.velocity) < 1e-3) {
+        spring.value = spring.target;
+        spring.velocity = 0;
+        return true;
+      }
+      return false;
+    }
+
+    function paintSwell() {
+      const grown = 1 + (14.25 / swell.size) * swell.amount.value;
+      const stretch = 1 + 0.0033 * Math.abs(swell.x.value) - 0.0145 * Math.abs(swell.y.value);
+      root.style.setProperty('--lg-swell-scale-x', String(grown * stretch));
+      root.style.setProperty('--lg-swell-scale-y', String(grown / stretch));
+      root.style.setProperty('--lg-swell-x', `${swell.x.value}px`);
+      root.style.setProperty('--lg-swell-y', `${swell.y.value}px`);
+    }
+
+    function clearSwellPaint() {
+      ['--lg-swell-scale-x','--lg-swell-scale-y','--lg-swell-x','--lg-swell-y'].forEach((name) => root.style.removeProperty(name));
+      root.classList.remove('is-swell-active');
+    }
+
+    function motionTick(now) {
+      motionFrame = 0;
+      const dt = Math.min(0.05, Math.max(0, (now - lastMotionTime) / 1000));
+      lastMotionTime = now;
+      let moving = false;
+
+      if (positionSpring.active) {
+        advanceSpring(positionSpring, dt);
+        position = clamp(positionSpring.value, 0, items.length - 1);
+        render(position, false);
+        if (springSettled(positionSpring)) {
+          positionSpring.active = false;
+          position = clamp(positionSpring.target, 0, items.length - 1);
+          render(position, false);
+          root.classList.remove('is-springing');
+        } else moving = true;
+      }
+
+      if (swell.active) {
+        advanceSpring(swell.amount, dt);
+        advanceSpring(swell.x, dt);
+        advanceSpring(swell.y, dt);
+        paintSwell();
+        if (springSettled(swell.amount) && springSettled(swell.x) && springSettled(swell.y)) {
+          swell.active = false;
+          clearSwellPaint();
+        } else moving = true;
+      }
+
+      if (moving && !destroyed) motionFrame = requestAnimationFrame(motionTick);
+      else root.classList.remove('is-springing');
+    }
+
+    function startMotionLoop() {
+      if (motionFrame || destroyed) return;
+      lastMotionTime = performance.now();
+      motionFrame = requestAnimationFrame(motionTick);
+    }
+
+    function cancelPositionSpring() {
+      positionSpring.active = false;
+      positionSpring.velocity = 0;
+      if (!swell.active) root.classList.remove('is-springing');
+    }
+
+    function springTo(target, velocity = 0, immediate = false) {
+      const next = clamp(target, 0, items.length - 1);
+      if (immediate || reduceMotion || document.hidden) {
+        cancelPositionSpring();
+        position = next;
+        positionSpring.value = positionSpring.target = next;
+        render(next, false);
+        return;
+      }
+      positionSpring.value = position;
+      positionSpring.target = next;
+      positionSpring.velocity = velocity;
+      positionSpring.stiffness = SPRING_REST.stiffness;
+      positionSpring.damping = SPRING_REST.damping;
+      positionSpring.active = Math.abs(position - next) > 1e-4 || Math.abs(velocity) > 1e-3;
+      if (positionSpring.active) {
+        root.classList.add('is-springing');
+        startMotionLoop();
+      } else {
+        position = next;
+        render(next, false);
+        root.classList.remove('is-springing');
+      }
+    }
+
+    function pressSwell() {
+      if (reduceMotion || document.hidden) return;
+      swell.size = Math.max(root.offsetWidth, root.offsetHeight, 1);
+      swell.amount.stiffness = SWELL_PRESS.stiffness;
+      swell.amount.damping = SWELL_PRESS.damping;
+      swell.amount.target = 1;
+      swell.x.stiffness = SWELL_LEAN.stiffness;
+      swell.x.damping = SWELL_LEAN.damping;
+      swell.y.stiffness = SWELL_LEAN.stiffness;
+      swell.y.damping = SWELL_LEAN.damping;
+      swell.active = true;
+      root.classList.add('is-swell-active');
+      startMotionLoop();
+    }
+
+    function pullSwell(dx, dy, past) {
+      if (reduceMotion || document.hidden || !swell.active) return;
+      const along = 0.0083 * clampSpring(dx, swell.size + 64) + 0.0243 * clampSpring(past, 64);
+      const across = 0.0064 * clampSpring(dy, 168);
+      swell.x.target = along * MAZLOMA_GLASS_CONFIG.bend;
+      swell.y.target = across * MAZLOMA_GLASS_CONFIG.bend;
+      startMotionLoop();
+    }
+
+    function releaseSwell(instant = false) {
+      if (!swell.active && !root.classList.contains('is-swell-active')) return;
+      swell.amount.stiffness = SWELL_RELEASE.stiffness;
+      swell.amount.damping = SWELL_RELEASE.damping;
+      swell.amount.target = 0;
+      for (const key of ['x','y']) {
+        swell[key].stiffness = SWELL_LEAN.stiffness;
+        swell[key].damping = SWELL_LEAN.damping;
+        swell[key].target = 0;
+      }
+      if (instant || reduceMotion || document.hidden) {
+        for (const key of ['amount','x','y']) {
+          swell[key].value = swell[key].target = 0;
+          swell[key].velocity = 0;
+        }
+        swell.active = false;
+        clearSwellPaint();
+      } else {
+        swell.active = true;
+        startMotionLoop();
+      }
+    }
+
     function getWindowStart(pos) {
       const maxStart = Math.max(0, items.length - visibleCount);
       return clamp(pos - Math.floor(visibleCount / 2), 0, maxStart);
@@ -167,14 +373,14 @@
     function selectIndex(index, source, moveFocus) {
       const target = clamp(Math.round(index), 0, items.length - 1);
       if (target === activeIndex) {
-        render(activeIndex, true);
+        springTo(activeIndex);
         if (moveFocus) updateRovingFocus(target);
         return;
       }
       activeIndex = target;
       updateRovingFocus(moveFocus ? target : null);
       status.textContent = `${items[target].label} selected`;
-      render(activeIndex, true);
+      springTo(activeIndex);
       onSelect(target, { source, item: items[target] });
     }
 
@@ -244,7 +450,8 @@
       try {
         if (root.hasPointerCapture(pointerId)) root.releasePointerCapture(pointerId);
       } catch (_) { /* capture may already have been released */ }
-      if (restoreCommitted) render(activeIndex, true);
+      releaseSwell();
+      if (restoreCommitted) springTo(activeIndex);
       emittedPreviewIndex = activeIndex;
       if (hadPreview) {
         onPreview(null, {
@@ -261,7 +468,10 @@
       root.classList.remove('is-keyboard-focus');
       if (destroyed || drag || !event.isPrimary || (event.button !== undefined && event.button !== 0)) return;
       if (!(event.target instanceof Element) || !event.target.closest('.liquid-nav__lens')) return;
+      cancelPositionSpring();
       const rect = root.getBoundingClientRect();
+      const scale = root.offsetWidth && rect.width ? rect.width / root.offsetWidth : 1;
+      const startWindow = getWindowStart(position);
       const localX = event.clientX - rect.left;
       drag = {
         pointerId: event.pointerId,
@@ -270,17 +480,20 @@
         lastX: event.clientX,
         lastTime: performance.now(),
         velocity: 0,
-        startPosition: activeIndex,
-        position: activeIndex,
-        startWindow: getWindowStart(activeIndex),
-        startLocal: activeIndex - getWindowStart(activeIndex),
-        windowStart: getWindowStart(activeIndex),
-        slot: slotWidth,
+        startPosition: position,
+        position,
+        startWindow,
+        startLocal: position - startWindow,
+        windowStart: startWindow,
+        slot: slotWidth * scale,
+        scale,
+        rect,
         moved: false,
         cancelled: false,
         localX
       };
       root.classList.add('is-pressed');
+      pressSwell();
       try { root.setPointerCapture(event.pointerId); } catch (_) { /* fallback: pointer events still bubble */ }
     }
 
@@ -307,6 +520,8 @@
       drag.lastX = event.clientX;
       drag.lastTime = now;
       drag.position = clamp(drag.startPosition + (dx / Math.max(1, drag.slot)), 0, items.length - 1);
+      const past = Math.max(0, event.clientX - drag.rect.right) + Math.min(0, event.clientX - drag.rect.left);
+      pullSwell(dx / drag.scale, dy / drag.scale, past / drag.scale);
       const maxLocal = visibleCount - 1;
       const localPosition = clamp(drag.startLocal + (dx / Math.max(1, drag.slot)), 0, maxLocal);
       drag.windowStart = clamp(drag.position - localPosition, 0, Math.max(0, items.length - visibleCount));
@@ -325,6 +540,8 @@
         target = clamp(target, 0, items.length - 1);
       }
       const pointerId = drag.pointerId;
+      const releaseVelocity = drag.velocity * 1000 / Math.max(1, drag.slot);
+      releaseSwell();
       if (completed) {
         onPreview(null, {
           source: 'nav-drag',
@@ -342,6 +559,7 @@
       if (completed) {
         suppressPointerClickUntil = performance.now() + 420;
         selectIndex(target, 'nav-drag', false);
+        if (positionSpring.active) positionSpring.velocity = clampSpring(releaseVelocity, 12);
       } else {
         render(activeIndex, true);
       }
@@ -398,27 +616,39 @@
     root.addEventListener('click', onClickCapture, { capture: true, signal });
     if ('ResizeObserver' in window) {
       resizeObserver = new ResizeObserver(() => {
-        if (drag) cancelDrag(true);
+        if (drag) cancelDrag(true, 'resize');
+        cancelPositionSpring();
         measure();
+        springTo(activeIndex);
       });
       resizeObserver.observe(root);
     } else {
-      window.addEventListener('resize', () => { if (drag) cancelDrag(true); measure(); }, { signal, passive: true });
+      window.addEventListener('resize', () => {
+        if (drag) cancelDrag(true, 'resize');
+        cancelPositionSpring();
+        measure();
+        springTo(activeIndex);
+      }, { signal, passive: true });
     }
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden && drag) cancelDrag(true, 'visibility-hidden');
+      if (document.hidden) {
+        if (drag) cancelDrag(true, 'visibility-hidden');
+        springTo(activeIndex, 0, true);
+        releaseSwell(true);
+      }
     }, { signal });
     window.addEventListener('blur', () => {
       if (drag) cancelDrag(true, 'window-blur');
+      else releaseSwell();
     }, { signal });
 
     function setActiveIndex(index, config = {}) {
       if (!Number.isInteger(index) || index < 0 || index >= items.length) return false;
-      activeIndex = index;
       if (drag) cancelDrag(false, 'external-selection');
+      if (index !== activeIndex) activeIndex = index;
       emittedPreviewIndex = index;
       updateRovingFocus(null);
-      render(activeIndex, config.immediate !== true);
+      springTo(activeIndex, 0, config.immediate === true);
       return true;
     }
 
@@ -436,6 +666,11 @@
       if (destroyed) return;
       destroyed = true;
       if (drag) cancelDrag(true, 'destroy');
+      if (motionFrame) cancelAnimationFrame(motionFrame);
+      motionFrame = 0;
+      positionSpring.active = false;
+      swell.active = false;
+      clearSwellPaint();
       cancelScheduledFrame();
       if (resizeObserver) resizeObserver.disconnect();
       controllerAbort.abort();
@@ -444,7 +679,7 @@
       root.removeAttribute('aria-roledescription');
       root.removeAttribute('data-active-index');
       root.removeAttribute('data-preview-index');
-      ['--lg-slot','--lg-window-offset','--lg-mirror-offset','--lg-lens-shift','--lg-lens-in-track'].forEach((name) => root.style.removeProperty(name));
+      ['--lg-slot','--lg-window-offset','--lg-mirror-offset','--lg-lens-shift','--lg-lens-in-track','--lg-dispersion','--lg-zoom','--lg-frost','--lg-depth','--lg-edge-alpha','--lg-dispersion-offset','--lg-dispersion-negative-offset','--lg-size-scale','--lg-size-pressed-scale','--lg-size-lifted-scale'].forEach((name) => root.style.removeProperty(name));
     }
 
     measure();

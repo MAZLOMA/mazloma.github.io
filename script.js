@@ -281,19 +281,32 @@
 
   const pills = [];
   const segments = [];
+  let navController = null;
+  // The committed page drives tour/timeline state; displayedIndex may temporarily preview a drag target.
+  let displayedIndex = state.currentIndex;
   function buildNavigation() {
-    pages.forEach((page, index) => {
-      const pill = document.createElement('button');
-      pill.type = 'button';
-      pill.className = 'pill';
-      pill.style.setProperty('--pill-accent', page.accent);
-      pill.dataset.pageIndex = String(index);
-      pill.setAttribute('aria-label', `Go to ${page.label}`);
-      pill.innerHTML = `<span class="pill-dot"></span>${page.id === 'music' ? '<span class="pill-audio-indicator" aria-hidden="true"></span>' : ''}<span>${escapeHtml(page.label)}</span>`;
-      pill.addEventListener('click', () => navigateTo(index, { source: 'pill' }));
-      ui.pillRail.appendChild(pill);
-      pills.push(pill);
+    if (!window.MAZLOMA_LIQUID_NAV || !ui.pillRail) {
+      throw new Error('Mazloma Liquid Glass navigation module is unavailable.');
+    }
+    const navItems = pages.map((page, index) => ({
+      id: page.id,
+      label: page.label,
+      accent: page.accent,
+      target: slides[index],
+      requireTarget: true
+    }));
+    navController = window.MAZLOMA_LIQUID_NAV.create({
+      root: ui.pillRail,
+      items: navItems,
+      visibleCount: 5,
+      initialIndex: state.currentIndex,
+      onSelect: (index, meta) => navigateTo(index, { source: meta && meta.source ? meta.source : 'nav' }),
+      onPreview: (index, meta) => handleNavigationPreview(index, meta)
+    });
+    pills.push(...navController.buttons);
 
+    // Timeline segments are intentionally kept in their original, independent loop.
+    pages.forEach((page, index) => {
       const segment = document.createElement('span');
       segment.className = 'seg';
       segment.style.setProperty('--seg-accent', page.accent);
@@ -322,15 +335,19 @@
     });
   }
 
-  function transitionToPage(index) {
+  function transitionToPage(index, commit = true) {
     const target = Math.max(0, Math.min(pages.length - 1, index));
-    const previous = state.currentIndex;
-    if (target === previous) return false;
+    const previous = displayedIndex;
+    if (target === previous) {
+      if (commit) state.currentIndex = target;
+      return false;
+    }
 
     const token = ++state.transitionToken;
-    // Cancel and normalize any in-flight transition before starting another.
+    // Cancel and normalize any in-flight transition from the page actually on screen.
     resetSlides(previous);
-    state.currentIndex = target;
+    displayedIndex = target;
+    if (commit) state.currentIndex = target;
 
     const outgoing = slides[previous];
     const incoming = slides[target];
@@ -381,28 +398,20 @@
     return true;
   }
 
+  function updatePagePresentation(index) {
+    const page = pages[index];
+    document.documentElement.style.setProperty('--accent', page.accent);
+    ui.phoneBg.style.setProperty('--page-bg-image', `url("${page.background}")`);
+    ui.phoneBg.style.setProperty('--accent', page.accent);
+    ui.chromeDot.style.background = page.accent;
+    ui.chromeLabel.textContent = page.label;
+    ui.chromeLabel.style.color = page.accent;
+    ui.pageCounter.textContent = `${page.number}/05`;
+  }
+
   function updateActivePage() {
-    const currentPage = pages[state.currentIndex];
-    document.documentElement.style.setProperty('--accent', currentPage.accent);
-    ui.phoneBg.style.setProperty('--page-bg-image', `url("${currentPage.background}")`);
-    ui.phoneBg.style.setProperty('--accent', currentPage.accent);
-    ui.chromeDot.style.background = currentPage.accent;
-    ui.chromeLabel.textContent = currentPage.label;
-    ui.chromeLabel.style.color = currentPage.accent;
-    ui.pageCounter.textContent = `${currentPage.number}/05`;
-
-    pills.forEach((pill, index) => {
-      const active = index === state.currentIndex;
-      pill.classList.toggle('active', active);
-      if (active) pill.setAttribute('aria-current', 'page');
-      else pill.removeAttribute('aria-current');
-    });
-
-    const activePill = pills[state.currentIndex];
-    if (activePill && ui.pillRail) {
-      const target = activePill.offsetLeft - (ui.pillRail.clientWidth - activePill.offsetWidth) / 2;
-      ui.pillRail.scrollTo({ left: Math.max(0, target), behavior: reducedMotion ? 'auto' : 'smooth' });
-    }
+    updatePagePresentation(state.currentIndex);
+    if (navController) navController.setActiveIndex(state.currentIndex);
     renderControls();
     renderTimeline();
   }
@@ -433,10 +442,14 @@
     renderTrackProgress();
   }
   function updateMusicTabIndicator() {
-    const musicPill = pills[MUSIC_INDEX];
-    if (!musicPill) return;
-    musicPill.dataset.audioPlaying = String(state.audioPlaying);
-    musicPill.setAttribute('aria-label', state.audioPlaying ? 'Music — audio playing' : 'Go to Music');
+    if (MUSIC_INDEX < 0) return;
+    if (navController) navController.setAudioPlaying(MUSIC_INDEX, state.audioPlaying);
+    else {
+      const musicPill = pills[MUSIC_INDEX];
+      if (!musicPill) return;
+      musicPill.dataset.audioPlaying = String(state.audioPlaying);
+      musicPill.setAttribute('aria-label', state.audioPlaying ? 'Go to Music — audio is playing' : 'Go to Music');
+    }
   }
 
   function renderTrackProgress() {
@@ -606,9 +619,36 @@
     }
     startTrack();
   }
+  function handleNavigationPreview(index, meta = {}) {
+    if (!meta || meta.source !== 'nav-drag') return;
+    if (meta.phase === 'update' && Number.isInteger(index)) {
+      if (index === displayedIndex) return;
+      transitionToPage(index, false);
+      updatePagePresentation(index);
+      return;
+    }
+    if (meta.phase === 'cancel') {
+      const committed = state.currentIndex;
+      if (displayedIndex !== committed) transitionToPage(committed, false);
+      updatePagePresentation(committed);
+      return;
+    }
+    if (meta.phase === 'commit' && meta.targetIndex === state.currentIndex) {
+      // A velocity-adjusted release may resolve back to the committed page.
+      if (displayedIndex !== state.currentIndex) transitionToPage(state.currentIndex, false);
+      updatePagePresentation(state.currentIndex);
+    }
+  }
+
   function navigateTo(index, options = {}) {
     const target = Math.max(0, Math.min(pages.length - 1, index));
-    if (target === state.currentIndex) return;
+    if (target === state.currentIndex) {
+      if (displayedIndex !== target) {
+        transitionToPage(target, false);
+        updatePagePresentation(target);
+      }
+      return;
+    }
     const wasPlaying = options.preservePlayback === true ? true : state.tourPlaying;
     const previous = state.currentIndex;
 

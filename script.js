@@ -284,10 +284,33 @@
   let navController = null;
   // The committed page drives tour/timeline state; displayedIndex may temporarily preview a drag target.
   let displayedIndex = state.currentIndex;
-  function buildNavigation() {
-    if (!window.MAZLOMA_LIQUID_NAV || !ui.pillRail) {
-      throw new Error('Mazloma Liquid Glass navigation module is unavailable.');
-    }
+  // Plain buttons used only if the Liquid Glass module is missing or fails.
+  function createFallbackNavigation(root) {
+    root.className = 'nav-fallback';
+    root.removeAttribute('aria-roledescription');
+    root.replaceChildren();
+    const buttons = pages.map((page, index) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = page.label;
+      button.addEventListener('click', () => navigateTo(index, { source: 'nav-fallback' }));
+      root.appendChild(button);
+      return button;
+    });
+    return {
+      buttons,
+      setActiveIndex(active) {
+        buttons.forEach((button, index) => {
+          if (index === active) button.setAttribute('aria-current', 'page');
+          else button.removeAttribute('aria-current');
+        });
+      },
+      setAudioPlaying() {}
+    };
+  }
+
+  function createLiquidNavigation() {
+    if (!window.MAZLOMA_LIQUID_NAV) throw new Error('Liquid Glass navigation module is unavailable.');
     const navItems = pages.map((page, index) => ({
       id: page.id,
       label: page.label,
@@ -295,7 +318,7 @@
       target: slides[index],
       requireTarget: true
     }));
-    navController = window.MAZLOMA_LIQUID_NAV.create({
+    return window.MAZLOMA_LIQUID_NAV.create({
       root: ui.pillRail,
       items: navItems,
       visibleCount: 5,
@@ -303,6 +326,15 @@
       onSelect: (index, meta) => navigateTo(index, { source: meta && meta.source ? meta.source : 'nav' }),
       onPreview: (index, meta) => handleNavigationPreview(index, meta)
     });
+  }
+
+  function buildNavigation() {
+    try {
+      navController = createLiquidNavigation();
+    } catch (error) {
+      console.error('Mazloma: using fallback navigation.', error);
+      navController = createFallbackNavigation(ui.pillRail);
+    }
     pills.push(...navController.buttons);
 
     // Timeline segments are intentionally kept in their original, independent loop.
@@ -973,6 +1005,7 @@
   }
 
   function initialize() {
+    preloadVisualAssets(); // First, so a later error cannot leave the splash up.
     buildContent();
     buildNavigation();
     initializeAudio();
@@ -983,7 +1016,6 @@
     renderControls();
     renderTimeline();
     updateMusicTabIndicator();
-    preloadVisualAssets();
   }
 
   initialize();

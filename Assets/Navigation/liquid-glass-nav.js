@@ -214,7 +214,9 @@
         advanceSpring(positionSpring, dt);
         position = clamp(positionSpring.value, 0, items.length - 1);
         render(position, false);
-        if (springSettled(positionSpring)) {
+        // Settle once the remainder is invisible, so the lifted bubble lands promptly.
+        const landed = Math.abs(positionSpring.value - positionSpring.target) < 0.004 && Math.abs(positionSpring.velocity) < 0.05;
+        if (landed || springSettled(positionSpring)) {
           positionSpring.active = false;
           position = clamp(positionSpring.target, 0, items.length - 1);
           render(position, false);
@@ -228,8 +230,11 @@
         advanceSpring(swell.y, dt);
         paintSwell();
         if (springSettled(swell.amount) && springSettled(swell.x) && springSettled(swell.y)) {
-          swell.active = false;
-          clearSwellPaint();
+          // At rest while still held: stop the loop but keep the shape.
+          if (swell.amount.target === 0) {
+            swell.active = false;
+            clearSwellPaint();
+          }
         } else moving = true;
       }
 
@@ -326,6 +331,48 @@
       return clamp(pos - Math.floor(visibleCount / 2), 0, maxStart);
     }
 
+    // Edge refraction for the lifted lens. Chromium only: other engines do not
+    // render SVG filters inside backdrop-filter, so they keep the CSS glass.
+    let refractionSvg = null;
+    function buildRefraction(width, height) {
+      const chromium = navigator.userAgentData?.brands?.some((b) => b.brand === 'Chromium');
+      if (!chromium || width < 1 || height < 1) return;
+      try {
+        const w = Math.round(width);
+        const h = Math.round(height);
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const context = canvas.getContext('2d');
+        const map = context.createImageData(w, h);
+        const radius = h / 2;
+        const bezel = 11;
+        for (let y = 0; y < h; y += 1) {
+          for (let x = 0; x < w; x += 1) {
+            const dx = x + 0.5 - clamp(x + 0.5, radius, Math.max(radius, w - radius));
+            const dy = y + 0.5 - radius;
+            const distance = Math.hypot(dx, dy) || 1;
+            const bend = clamp(1 - (radius - distance) / bezel, 0, 1) ** 2;
+            const i = (y * w + x) * 4;
+            map.data[i] = 128 - (dx / distance) * bend * 127;
+            map.data[i + 1] = 128 - (dy / distance) * bend * 127;
+            map.data[i + 2] = 128;
+            map.data[i + 3] = 255;
+          }
+        }
+        context.putImageData(map, 0, 0);
+        refractionSvg?.remove();
+        refractionSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        refractionSvg.setAttribute('aria-hidden', 'true');
+        refractionSvg.style.cssText = 'position:absolute;width:0;height:0';
+        refractionSvg.innerHTML = `<filter id="lg-refraction" x="0" y="0" width="${w}" height="${h}" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feImage href="${canvas.toDataURL()}" x="0" y="0" width="${w}" height="${h}" result="map"/><feDisplacementMap in="SourceGraphic" in2="map" scale="18" xChannelSelector="R" yChannelSelector="G"/></filter>`;
+        document.body.appendChild(refractionSvg);
+        root.style.setProperty('--lg-refraction', 'url(#lg-refraction) saturate(1.35)');
+      } catch (error) {
+        root.style.removeProperty('--lg-refraction');
+      }
+    }
+
     function measure() {
       if (destroyed) return;
       const width = root.clientWidth;
@@ -334,6 +381,7 @@
       const innerWidth = Math.max(0, width - (pad * 2));
       slotWidth = innerWidth / visibleCount;
       root.style.setProperty('--lg-slot', `${slotWidth}px`);
+      buildRefraction(slotWidth + 12, root.clientHeight + 12);
       render(position, false);
     }
 
@@ -532,6 +580,8 @@
     function onPointerUp(event) {
       if (!drag || event.pointerId !== drag.pointerId) return;
       flushScheduledRender();
+      // A pointer that rested before release is not a flick.
+      if (performance.now() - drag.lastTime > 90) drag.velocity = 0;
       const completed = drag.moved;
       let target = activeIndex;
       if (completed) {
@@ -674,6 +724,8 @@
       cancelScheduledFrame();
       if (resizeObserver) resizeObserver.disconnect();
       controllerAbort.abort();
+      refractionSvg?.remove();
+      root.style.removeProperty('--lg-refraction');
       root.replaceChildren();
       root.classList.remove('liquid-nav', 'is-dragging', 'is-pressed', 'is-no-transition', 'is-keyboard-focus');
       root.removeAttribute('aria-roledescription');
